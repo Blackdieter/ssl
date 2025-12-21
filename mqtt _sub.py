@@ -1,79 +1,103 @@
 import paho.mqtt.client as mqtt
+import argparse
 import re
 import time
 import csv
+import ssl
 
-BROKER   = "4c8dbb6a8aee4f00817bec69a4103bd9.s1.eu.hivemq.cloud"
-PORT     = 8883
-TOPIC    = "/topic/ntp_time"
-USERNAME = "admin"          # replace with your HiveMQ Cloud username
-PASSWORD = "Toilaadmin1"    # replace with your HiveMQ Cloud password
-CA_CERT = r"D:/4_ARCHIEVE/ssl/main/mqtt_eclipseprojects_io.pem"
+# ===== Arguments =====
+parser = argparse.ArgumentParser()
+parser.add_argument("--topic0", default="/topic/qos0", help="QoS 0 topic")
+parser.add_argument("--topic1", default="/topic/qos1", help="QoS 1 topic")
+parser.add_argument("--topic2", default="/topic/qos2", help="QoS 2 topic")   # NEW
+args = parser.parse_args()
 
-CSV_FILE = "subscriber_log.csv"
+#BROKER   = "4c8dbb6a8aee4f00817bec69a4103bd9.s1.eu.hivemq.cloud"
+BROKER = "broker.hivemq.com"
+PORT     = 1883
+USERNAME = "admin"
+PASSWORD = "Toilaadmin1"
+CA_CERT  = r"D:/4_ARCHIEVE/ssl/main/mqtt_eclipseprojects_io.pem"
 
-# Regex to extract fields like seq=123,ts=1731484800000,qos=0
-pattern = re.compile(r"seq=(\d+),ts=(\d+),qos=(\d+)")
+CSV_QOS0 = "log_qos0_1.csv"
+CSV_QOS1 = "log_qos1_1.csv"
+CSV_QOS2 = "log_qos2_1.csv"   # NEW
 
-# Prepare CSV file with header
-CSV_FILE = "subscriber_log.csv"
+# ===== Prepare CSV files =====
+def prepare_csv(filename):
+    with open(filename, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow([
+            "seq", "pub_ts_epoch_ms", "local_send_ts",
+            "qos", "packet_id", "payload_size",
+            "checksum_ok",
+            "rssi", "recv_ts_epoch_ms", "latency_ms"
+        ])
 
-# Prepare CSV file with header
-with open(CSV_FILE, "w", newline="") as f:
-    writer = csv.writer(f)
-    writer.writerow([
-        "seq", "pub_ts_epoch_ms", "local_send_ts",
-        "qos", "packet_id", "payload_size",
-        "checksum_ok",   # only 0 or 1
-        "rssi", "recv_ts_epoch_ms", "latency_ms"
-    ])
+prepare_csv(CSV_QOS0)
+prepare_csv(CSV_QOS1)
+prepare_csv(CSV_QOS2)   # NEW
+
+# ===== MQTT callbacks =====
+def save_to_csv(filename, row):
+    with open(filename, "a", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(row)
 
 def on_connect(client, userdata, flags, rc):
-    print("Connected with result code", rc)
-    client.subscribe(TOPIC, qos=0)
+    print("Connected:", rc)
+    client.subscribe(args.topic0, qos=0)
+    client.subscribe(args.topic1, qos=1)
+    client.subscribe(args.topic2, qos=2)   # NEW
+    print(f"Subscribed: {args.topic0} (q0), {args.topic1} (q1), {args.topic2} (q2)")
 
 def on_message(client, userdata, msg):
     payload = msg.payload.decode(errors="ignore").rstrip('X')
-    print("Raw payload:", payload)
+    print(f"\n[{msg.topic}] Raw payload: {payload}")
 
+    fields = payload.split(",")
     try:
-        fields = payload.split(",")
-        if len(fields) >= 8:
-            seq = int(fields[0])
-            pub_ts_epoch_ms = int(fields[1])
-            local_send_ts = float(fields[2])
-            qos = int(fields[3])
-            packet_id = int(fields[4])
-            payload_size = int(fields[5])
-            checksum_sent = int(fields[6])
-            rssi = int(fields[7])
+        seq              = int(fields[0])
+        pub_ts_ms        = int(fields[1])
+        local_send_ts    = float(fields[2])
+        qos              = int(fields[3])
+        packet_id        = int(fields[4])
+        payload_size     = int(fields[5])
+        checksum_sent    = int(fields[6])
+        rssi             = int(fields[7])
 
-            # Recompute checksum from the part before checksum field
-            raw_for_checksum = ",".join(fields[0:6]) + ","
-            checksum_calc = sum(raw_for_checksum.encode())
-            checksum_ok = 1 if checksum_calc == checksum_sent else 0
+        # Recalculate checksum
+        raw_for_checksum = ",".join(fields[0:6]) + ","
+        checksum_calc    = sum(raw_for_checksum.encode())
+        checksum_ok      = 1 if checksum_calc == checksum_sent else 0
 
-            recv_ts_epoch_ms = int(time.time() * 1000)
-            latency_ms = recv_ts_epoch_ms - pub_ts_epoch_ms
+        recv_ts_ms = int(time.time() * 1000)
+        latency_ms = recv_ts_ms - pub_ts_ms
 
-            print(f"Decoded: seq={seq}, pub_ts={pub_ts_epoch_ms}, recv_ts={recv_ts_epoch_ms}, "
-                  f"latency={latency_ms}ms, qos={qos}, size={payload_size}, checksum_ok={checksum_ok}, rssi={rssi}")
+        row = [
+            seq, pub_ts_ms, local_send_ts,
+            qos, packet_id, payload_size,
+            checksum_ok,
+            rssi, recv_ts_ms, latency_ms
+        ]
 
-            # Append to CSV
-            with open(CSV_FILE, "a", newline="") as f:
-                writer = csv.writer(f)
-                writer.writerow([seq, pub_ts_epoch_ms, local_send_ts,
-                                 qos, packet_id, payload_size,
-                                 checksum_ok,
-                                 rssi, recv_ts_epoch_ms, latency_ms])
-        else:
-            print("Payload did not have enough fields")
+        # ===== Save to CSV based on topic =====
+        if msg.topic == args.topic0:
+            save_to_csv(CSV_QOS0, row)
+        elif msg.topic == args.topic1:
+            save_to_csv(CSV_QOS1, row)
+        elif msg.topic == args.topic2:     # NEW
+            save_to_csv(CSV_QOS2, row)
+
     except Exception as e:
-        print("Error parsing payload:", e)
+        print("Error:", e)
+
+# ===== Main =====
 def main():
     client = mqtt.Client(client_id="python-subscriber")
     client.username_pw_set(USERNAME, PASSWORD)
-    client.tls_set(ca_certs=CA_CERT)
+    client.tls_set(CA_CERT, tls_version=ssl.PROTOCOL_TLSv1_2)
+
     client.on_connect = on_connect
     client.on_message = on_message
 

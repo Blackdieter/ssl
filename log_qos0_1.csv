@@ -1,0 +1,1 @@
+seq,pub_ts_epoch_ms,local_send_ts,qos,packet_id,payload_size,checksum_ok,rssi,recv_ts_epoch_ms,latency_ms
