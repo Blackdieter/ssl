@@ -19,9 +19,9 @@ USERNAME = "admin"
 PASSWORD = "Toilaadmin1"
 CA_CERT  = r"D:/4_ARCHIEVE/ssl/main/mqtt_eclipseprojects_io.pem"
 
-CSV_QOS0 = "log_qos0_1.csv"
-CSV_QOS1 = "log_qos1_1.csv"
-CSV_QOS2 = "log_qos2_1.csv"   # NEW
+CSV_QOS0 = "/log_data/log_qos0_1.csv"
+CSV_QOS1 = "/log_data/log_qos1_1.csv"
+CSV_QOS2 = "/log_datalog_qos2_1.csv"   # NEW
 
 # ===== Prepare CSV files =====
 def prepare_csv(filename):
