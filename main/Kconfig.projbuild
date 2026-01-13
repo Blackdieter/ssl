@@ -2,7 +2,7 @@ menu "Example Configuration"
 
     config BROKER_URI
         string "Broker URL"
-        default "mqtts://4c8dbb6a8aee4f00817bec69a4103bd9.s1.eu.hivemq.cloud:1883"
+        default "mqtt:broker.hivemq.com:1883"
         help
             URL of an mqtt broker which this example connects to.
 
